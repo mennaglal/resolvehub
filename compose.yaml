@@ -148,7 +148,6 @@ services:
     # SeaweedFS Object Storage (S3 Compatible)
     seaweedfs:
         image: chrislusf/seaweedfs:latest
-        container_name: resolvehub-storage
 
         ports:
             - '${FORWARD_S3_PORT:-8333}:8333'

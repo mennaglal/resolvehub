@@ -1,58 +1,99 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# ResolveHub
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+ResolveHub is a Laravel-based application designed with a scalable development environment and a service-oriented infrastructure.
 
-## About Laravel
+## Tech Stack
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Framework:** Laravel 13
+- **Language:** PHP 8.5
+- **Dependency Manager:** Composer 2
+- **Database:** MySQL 8.4
+- **Caching & Queues:** Redis
+- **Search Engine:** Meilisearch
+- **Object Storage:** SeaweedFS (S3 Compatible)
+- **Email Testing:** Mailpit
+- **Containerization:** Docker & Laravel Sail
+- **Version Control:** Git & GitHub
+- **Code Formatting:** Laravel Pint
+- **CI:** GitHub Actions
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+---
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Development Environment
 
-## Learning Laravel
+ResolveHub uses Docker Compose with Laravel Sail to provide a consistent local development environment.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+### Docker Services
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+| Service | Image | Purpose |
+|---|---|---|
+| Laravel Application | Sail PHP 8.5 | Application runtime |
+| MySQL | mysql:8.4 | Relational database |
+| phpMyAdmin | phpmyadmin:latest | Database management |
+| Redis | redis:alpine | Caching and queues |
+| Meilisearch | getmeili/meilisearch:latest | Full-text search |
+| Mailpit | axllent/mailpit:latest | Local email testing |
+| SeaweedFS | chrislusf/seaweedfs:latest | S3-compatible object storage |
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+### Service URLs
 
-## Agentic Development
+| Service | Default URL |
+|---|---|
+| Laravel Application | http://localhost |
+| phpMyAdmin | http://localhost:8081 |
+| Meilisearch | http://localhost:7700 |
+| Mailpit Dashboard | http://localhost:8025 |
+| SeaweedFS S3 API | http://localhost:8333 |
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Ports can be customized through environment variables in `.env`.
+
+### Persistent Storage
+
+Docker named volumes are used to persist service data:
+
+- `sail-mysql`
+- `sail-redis`
+- `sail-meilisearch`
+- `seaweedfs-data`
+
+---
+
+## Installation
+
+### 1. Clone the Repository
 
 ```bash
-composer require laravel/boost --dev
+git clone https://github.com/mennaglal/resolvehub.git
 
-php artisan boost:install
+cd resolvehub
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+### 2. Install Dependencies
 
-## Contributing
+Install PHP dependencies using Composer inside Docker:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```bash
+docker run --rm \
+  -u "$(id -u):$(id -g)" \
+  -v "$PWD":/app \
+  -w /app \
+  composer:2 install
+```
 
-## Code of Conduct
+### 3. Configure Environment
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Copy the example environment file:
 
-## Security Vulnerabilities
+```bash
+cp .env.example .env
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Configure the database and service credentials in `.env`.
 
-## License
+### 4. Start Docker Services
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+./vendor/bin/sail up -d
+```
+
+### 5. Generate Application Key
