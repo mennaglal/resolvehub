@@ -1,4 +1,6 @@
 
+# NOTE: images below still use `latest`. Pin them before sharing/deploying
+# (see README > "Pinning image versions").
 services:
     # Laravel Application
     laravel.test:
@@ -15,7 +17,6 @@ services:
 
         ports:
             - '${APP_PORT:-80}:80'
-            - '${VITE_PORT:-5173}:${VITE_PORT:-5173}'
 
         environment:
             WWWUSER: '${WWWUSER}'
@@ -35,6 +36,7 @@ services:
             - redis
             - meilisearch
             - mailpit
+            - seaweedfs
 
     # MySQL Database
     mysql:

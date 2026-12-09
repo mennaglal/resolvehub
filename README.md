@@ -1,99 +1,159 @@
 # ResolveHub
 
-ResolveHub is a Laravel-based application designed with a scalable development environment and a service-oriented infrastructure.
+[![CI](https://github.com/mennaglal/resolvehub/actions/workflows/laravel.yml/badge.svg)](https://github.com/mennaglal/resolvehub/actions/workflows/laravel.yml)
+
+ResolveHub is an API-first customer support (helpdesk) platform built with Laravel.
+Customers open tickets, support agents resolve them, admins oversee everything.
+The project is built phase by phase, with tests and CI from day one.
 
 ## Tech Stack
 
-- **Framework:** Laravel 13
-- **Language:** PHP 8.5
-- **Dependency Manager:** Composer 2
+- **Framework:** Laravel 13 / PHP 8.5
+- **Auth:** Laravel Sanctum (Bearer tokens)
 - **Database:** MySQL 8.4
-- **Caching & Queues:** Redis
-- **Search Engine:** Meilisearch
-- **Object Storage:** SeaweedFS (S3 Compatible)
-- **Email Testing:** Mailpit
-- **Containerization:** Docker & Laravel Sail
-- **Version Control:** Git & GitHub
-- **Code Formatting:** Laravel Pint
+- **Cache & Queues:** Redis
+- **Search (planned):** Meilisearch + Laravel Scout
+- **Object storage:** SeaweedFS (S3 compatible)
+- **Email testing:** Mailpit
+- **Testing:** Pest
+- **Code style:** Laravel Pint
 - **CI:** GitHub Actions
+- **Containers:** Docker & Laravel Sail
 
----
+## Current Features
 
-## Development Environment
+- Registration, login, logout and profile (`/api/register`, `/api/login`, `/api/logout`, `/api/user`)
+- Three roles: `customer`, `support_agent`, `admin` (backed enum, never mass-assignable)
+- Tickets: create and list, scoped per role (customers see their own, agents see assigned, admins see all)
+- Authorization through `TicketPolicy`
+- Localized ticket categories (English / Arabic) with locale fallback
+- Unified JSON response format and centralized API error handling
+- Rate limiting on register/login
 
-ResolveHub uses Docker Compose with Laravel Sail to provide a consistent local development environment.
+## API
 
-### Docker Services
+All endpoints are under `/api`. Protected routes need `Authorization: Bearer <token>`.
 
-| Service | Image | Purpose |
-|---|---|---|
-| Laravel Application | Sail PHP 8.5 | Application runtime |
-| MySQL | mysql:8.4 | Relational database |
-| phpMyAdmin | phpmyadmin:latest | Database management |
-| Redis | redis:alpine | Caching and queues |
-| Meilisearch | getmeili/meilisearch:latest | Full-text search |
-| Mailpit | axllent/mailpit:latest | Local email testing |
-| SeaweedFS | chrislusf/seaweedfs:latest | S3-compatible object storage |
+| Method | Endpoint | Description | Auth |
+|---|---|---|---|
+| POST | `/api/register` | Create a customer account | No |
+| POST | `/api/login` | Get an access token | No |
+| GET | `/api/user` | Current user | Yes |
+| POST | `/api/logout` | Revoke the current token | Yes |
+| GET | `/api/tickets` | List tickets (scoped by role) | Yes |
+| POST | `/api/tickets` | Create a ticket (customer / admin) | Yes |
 
-### Service URLs
+Responses always use this shape:
 
-| Service | Default URL |
-|---|---|
-| Laravel Application | http://localhost |
-| phpMyAdmin | http://localhost:8081 |
-| Meilisearch | http://localhost:7700 |
-| Mailpit Dashboard | http://localhost:8025 |
-| SeaweedFS S3 API | http://localhost:8333 |
+```json
+{ "success": true, "message": "...", "data": {}, "errors": null, "meta": null }
+```
 
-Ports can be customized through environment variables in `.env`.
+## Getting Started
 
-### Persistent Storage
+### Prerequisites
 
-Docker named volumes are used to persist service data:
+Docker (with WSL2 on Windows). PHP is not required locally.
 
-- `sail-mysql`
-- `sail-redis`
-- `sail-meilisearch`
-- `seaweedfs-data`
-
----
-
-## Installation
-
-### 1. Clone the Repository
+### 1. Clone
 
 ```bash
 git clone https://github.com/mennaglal/resolvehub.git
-
 cd resolvehub
 ```
 
-### 2. Install Dependencies
-
-Install PHP dependencies using Composer inside Docker:
+### 2. Install PHP dependencies (inside Docker)
 
 ```bash
 docker run --rm \
   -u "$(id -u):$(id -g)" \
   -v "$PWD":/app \
   -w /app \
-  composer:2 install
+  composer:2 install --ignore-platform-reqs
 ```
 
-### 3. Configure Environment
-
-Copy the example environment file:
+### 3. Configure the environment
 
 ```bash
 cp .env.example .env
 ```
 
-Configure the database and service credentials in `.env`.
+The defaults in `.env.example` work with the services in `compose.yaml`.
+If a port is already in use, uncomment and change the matching `FORWARD_*` / `APP_PORT` variable.
 
-### 4. Start Docker Services
+### 4. Start the services
 
 ```bash
 ./vendor/bin/sail up -d
 ```
 
-### 5. Generate Application Key
+### 5. Application key, migrations and demo data
+
+```bash
+./vendor/bin/sail artisan key:generate
+./vendor/bin/sail artisan migrate --seed
+```
+
+### Demo accounts (local only, password: `password`)
+
+| Role | Email |
+|---|---|
+| Admin | admin@resolvehub.test |
+| Support agent | agent@resolvehub.test |
+| Customer | customer@resolvehub.test |
+
+### Try it
+
+```bash
+curl -X POST http://localhost/api/login \
+  -H "Accept: application/json" -H "Content-Type: application/json" \
+  -d '{"email":"customer@resolvehub.test","password":"password"}'
+```
+
+## Services
+
+| Service | URL |
+|---|---|
+| Application | http://localhost |
+| phpMyAdmin | http://localhost:8081 |
+| Mailpit | http://localhost:8025 |
+| Meilisearch | http://localhost:7700 |
+| SeaweedFS S3 API | http://localhost:8333 |
+
+Check object storage from tinker:
+
+```php
+Storage::disk('s3')->put('test.txt', 'hello');
+Storage::disk('s3')->get('test.txt'); // "hello"
+```
+
+## Testing & Code Style
+
+```bash
+./vendor/bin/sail test              # Pest
+./vendor/bin/sail bin pint --test   # code style check
+./vendor/bin/sail bin pint          # fix code style
+```
+
+The test suite runs on in-memory SQLite, so it needs no external services. CI runs Pint and Pest on every push to `main` and on every pull request.
+
+## Pinning image versions
+
+`compose.yaml` still uses `latest` for some images. Before deploying, pin each one to the exact image you have been running:
+
+```bash
+docker inspect --format '{{index .RepoDigests 0}}' getmeili/meilisearch:latest
+```
+
+Then use the printed `name@sha256:...` value as the `image:` in `compose.yaml` (repeat for `axllent/mailpit`, `chrislusf/seaweedfs` and `phpmyadmin`).
+
+## Roadmap
+
+1. Foundation, auth, roles and tickets API (in progress)
+2. Comments and attachments (S3, image processing)
+3. Queues, notifications and scheduling
+4. Production-ready API (versioning, docs, caching)
+5. Search with Meilisearch
+6. Real-time updates with Reverb
+7. Frontend (Vue)
+8. Deployment and monitoring

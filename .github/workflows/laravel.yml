@@ -1,12 +1,21 @@
-
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  tests:
+  lint:
+    name: Code style (Pint)
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -15,10 +24,25 @@ jobs:
           php-version: '8.5'
           coverage: none
 
-      - run: composer install --no-interaction --prefer-dist
-
-      - run: cp .env.example .env && php artisan key:generate
+      - run: composer install --no-interaction --prefer-dist --no-progress
 
       - run: ./vendor/bin/pint --test
 
+  tests:
+    name: Tests (Pest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - run: cp .env.example .env && php artisan key:generate
+
+      # phpunit.xml runs the suite on in-memory SQLite, so no MySQL/Redis service is needed yet.
       - run: php artisan test
