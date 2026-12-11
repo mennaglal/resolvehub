@@ -15,6 +15,7 @@ class TicketResource extends JsonResource
             'description' => $this->description,
             'status' => $this->status->value,
             'priority' => $this->priority->value,
+            'closed_at' => $this->closed_at?->toISOString(),
 
             'customer' => [
                 'id' => $this->customer?->id,

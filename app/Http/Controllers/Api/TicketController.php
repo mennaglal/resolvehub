@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\ChangeTicketStatusRequest;
 use App\Http\Requests\Api\StoreTicketRequest;
 use App\Http\Resources\TicketResource;
 use App\Http\Responses\ApiResponse;
@@ -67,6 +68,20 @@ class TicketController extends Controller
             data: (new TicketResource($ticket))->resolve($request),
             message: 'Ticket created successfully.',
             status: 201
+        );
+    }
+
+    public function updateStatus(ChangeTicketStatusRequest $request, Ticket $ticket)
+    {
+        // Authorization (changeStatus policy) and transition validation
+        // both happen in ChangeTicketStatusRequest.
+        $ticket->transitionTo($request->enum('status', TicketStatus::class));
+
+        $ticket->load(self::RELATIONS);
+
+        return ApiResponse::success(
+            data: (new TicketResource($ticket))->resolve($request),
+            message: 'Ticket status updated successfully.'
         );
     }
 }
