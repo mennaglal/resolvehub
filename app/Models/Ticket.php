@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use App\Exceptions\InvalidTicketTransition;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,7 +28,28 @@ class Ticket extends Model
         return [
             'status' => TicketStatus::class,
             'priority' => TicketPriority::class,
+            'closed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Move the ticket to a new status, enforcing the allowed transitions.
+     *
+     * @throws InvalidTicketTransition
+     */
+    public function transitionTo(TicketStatus $to): void
+    {
+        if (! $this->status->canTransitionTo($to)) {
+            throw new InvalidTicketTransition($this->status, $to);
+        }
+
+        $this->status = $to;
+
+        if ($to === TicketStatus::Closed) {
+            $this->closed_at = now();
+        }
+
+        $this->save();
     }
 
     public function scopeOwnedBy($query, User $user)
