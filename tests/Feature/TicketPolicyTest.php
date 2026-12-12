@@ -19,13 +19,17 @@ it('prevents customer from viewing another customer ticket', function () {
     expect(Gate::forUser($customer)->allows('view', $ticket))->toBeFalse();
 });
 
-it('allows an agent to view only tickets assigned to them', function () {
+it('lets an agent view their own and unassigned tickets, but not another agent\'s', function () {
     $agent = User::factory()->supportAgent()->create();
+    $otherAgent = User::factory()->supportAgent()->create();
+
     $mine = Ticket::factory()->assignedTo($agent)->create();
     $unassigned = Ticket::factory()->create();
+    $someoneElses = Ticket::factory()->assignedTo($otherAgent)->create();
 
     expect(Gate::forUser($agent)->allows('view', $mine))->toBeTrue()
-        ->and(Gate::forUser($agent)->allows('view', $unassigned))->toBeFalse();
+        ->and(Gate::forUser($agent)->allows('view', $unassigned))->toBeTrue()
+        ->and(Gate::forUser($agent)->allows('view', $someoneElses))->toBeFalse();
 });
 
 it('allows an admin to view, update and delete any ticket', function () {
@@ -68,4 +72,42 @@ it('lets only the assigned agent or an admin change the status', function () {
         ->and(Gate::forUser($admin)->allows('changeStatus', $ticket))->toBeTrue()
         ->and(Gate::forUser($otherAgent)->allows('changeStatus', $ticket))->toBeFalse()
         ->and(Gate::forUser($customer)->allows('changeStatus', $ticket))->toBeFalse();
+});
+
+it('lets only agents and admins view the queue', function () {
+    $agent = User::factory()->supportAgent()->create();
+    $admin = User::factory()->admin()->create();
+    $customer = User::factory()->customer()->create();
+
+    expect(Gate::forUser($agent)->allows('viewQueue', Ticket::class))->toBeTrue()
+        ->and(Gate::forUser($admin)->allows('viewQueue', Ticket::class))->toBeTrue()
+        ->and(Gate::forUser($customer)->allows('viewQueue', Ticket::class))->toBeFalse();
+});
+
+it('lets an agent claim only unassigned, non-closed tickets', function () {
+    $agent = User::factory()->supportAgent()->create();
+    $other = User::factory()->supportAgent()->create();
+
+    $free = Ticket::factory()->create();
+    $taken = Ticket::factory()->assignedTo($other)->create();
+    $closed = Ticket::factory()->create(['status' => TicketStatus::Closed]);
+
+    expect(Gate::forUser($agent)->allows('claim', $free))->toBeTrue()
+        ->and(Gate::forUser($agent)->allows('claim', $taken))->toBeFalse()
+        ->and(Gate::forUser($agent)->allows('claim', $closed))->toBeFalse();
+});
+
+it('does not let customers or admins claim tickets', function () {
+    $ticket = Ticket::factory()->create();
+
+    expect(Gate::forUser(User::factory()->customer()->create())->allows('claim', $ticket))->toBeFalse()
+        ->and(Gate::forUser(User::factory()->admin()->create())->allows('claim', $ticket))->toBeFalse();
+});
+
+it('lets only admins assign tickets', function () {
+    $ticket = Ticket::factory()->create();
+
+    expect(Gate::forUser(User::factory()->admin()->create())->allows('assign', $ticket))->toBeTrue()
+        ->and(Gate::forUser(User::factory()->supportAgent()->create())->allows('assign', $ticket))->toBeFalse()
+        ->and(Gate::forUser(User::factory()->customer()->create())->allows('assign', $ticket))->toBeFalse();
 });

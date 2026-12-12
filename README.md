@@ -24,7 +24,9 @@ The project is built phase by phase, with tests and CI from day one.
 
 - Registration, login, logout and profile (`/api/register`, `/api/login`, `/api/logout`, `/api/user`)
 - Three roles: `customer`, `support_agent`, `admin` (backed enum, never mass-assignable)
-- Tickets: create and list, scoped per role (customers see their own, agents see assigned, admins see all)
+- Tickets: create, list, show, edit and delete, scoped per role (customers see their own, agents see assigned ones, admins see all)
+- Ticket lifecycle with enforced status transitions and `closed_at`
+- Support queue: unassigned tickets sorted by priority, atomic claim, and admin assignment
 - Authorization through `TicketPolicy`
 - Localized ticket categories (English / Arabic) with locale fallback
 - Unified JSON response format and centralized API error handling
@@ -42,6 +44,13 @@ All endpoints are under `/api`. Protected routes need `Authorization: Bearer <to
 | POST | `/api/logout` | Revoke the current token | Yes |
 | GET | `/api/tickets` | List tickets (scoped by role) | Yes |
 | POST | `/api/tickets` | Create a ticket (customer / admin) | Yes |
+| GET | `/api/tickets/queue` | Unassigned tickets, most urgent first (agent / admin) | Yes |
+| GET | `/api/tickets/{id}` | Show a ticket | Yes |
+| PATCH | `/api/tickets/{id}` | Edit subject, description, category or priority | Yes |
+| DELETE | `/api/tickets/{id}` | Delete a ticket (admin) | Yes |
+| PATCH | `/api/tickets/{id}/status` | Change status (assigned agent / admin) | Yes |
+| POST | `/api/tickets/{id}/claim` | Take an unassigned ticket (agent) | Yes |
+| POST | `/api/tickets/{id}/assign` | Assign a ticket to an agent (admin) | Yes |
 
 Responses always use this shape:
 
