@@ -52,6 +52,48 @@ class Ticket extends Model
         $this->save();
     }
 
+    /**
+     * Atomically take an unassigned ticket.
+     *
+     * A single conditional UPDATE decides the winner, so two agents clicking
+     * "claim" at the same moment can never both succeed.
+     */
+    public function claimBy(User $agent): bool
+    {
+        $claimed = static::query()
+            ->whereKey($this->getKey())
+            ->whereNull('assigned_to')
+            ->where('status', '!=', TicketStatus::Closed->value)
+            ->update(['assigned_to' => $agent->id, 'updated_at' => now()]) === 1;
+
+        if ($claimed) {
+            $this->refresh();
+        }
+
+        return $claimed;
+    }
+
+    public function scopeUnassigned($query)
+    {
+        return $query
+            ->whereNull('assigned_to')
+            ->where('status', '!=', TicketStatus::Closed->value);
+    }
+
+    /** Most urgent first, then oldest first (FIFO inside each priority). */
+    public function scopeQueueOrder($query)
+    {
+        $cases = collect(TicketPriority::cases())
+            ->reverse()
+            ->values()
+            ->map(fn (TicketPriority $priority, int $rank) => "WHEN '{$priority->value}' THEN {$rank}")
+            ->implode(' ');
+
+        return $query
+            ->orderByRaw("CASE priority {$cases} ELSE 99 END")
+            ->oldest();
+    }
+
     public function scopeOwnedBy($query, User $user)
     {
         return $query->where('customer_id', $user->id);

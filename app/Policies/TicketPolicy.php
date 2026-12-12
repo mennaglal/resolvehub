@@ -26,7 +26,10 @@ class TicketPolicy
         }
 
         if ($user->isSupportAgent()) {
-            return $ticket->assigned_to === $user->id;
+            // An agent may read tickets assigned to them, and unassigned ones
+            // (they need to read a ticket before deciding to claim it).
+            return $ticket->assigned_to === null
+                || $ticket->assigned_to === $user->id;
         }
 
         return false;
@@ -63,5 +66,25 @@ class TicketPolicy
                 $user->isSupportAgent()
                 && $ticket->assigned_to === $user->id
             );
+    }
+
+    /** The queue of unassigned tickets is for the support team. */
+    public function viewQueue(User $user): bool
+    {
+        return $user->isSupportAgent() || $user->isAdmin();
+    }
+
+    /** An agent may take a ticket nobody has taken yet. */
+    public function claim(User $user, Ticket $ticket): bool
+    {
+        return $user->isSupportAgent()
+            && $ticket->assigned_to === null
+            && $ticket->status !== TicketStatus::Closed;
+    }
+
+    /** Only admins assign (or reassign) tickets to agents. */
+    public function assign(User $user, Ticket $ticket): bool
+    {
+        return $user->isAdmin();
     }
 }
