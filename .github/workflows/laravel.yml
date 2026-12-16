@@ -22,6 +22,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
+          extensions: gd, exif, fileinfo
           coverage: none
 
       - run: composer install --no-interaction --prefer-dist --no-progress
@@ -31,13 +32,17 @@ jobs:
   tests:
     name: Tests (Pest)
     runs-on: ubuntu-latest
+    env:
+      # .env.example is APP_ENV=local with Redis, and CI has no Redis. Telescope (a
+      # local-only tool) would try to use the cache while booting, so keep it off here.
+      TELESCOPE_ENABLED: 'false'
     steps:
       - uses: actions/checkout@v4
 
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: mbstring, pdo_sqlite
+          extensions: mbstring, pdo_sqlite, gd, exif, fileinfo
           coverage: none
 
       - run: composer install --no-interaction --prefer-dist --no-progress

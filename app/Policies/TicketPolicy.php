@@ -54,6 +54,26 @@ class TicketPolicy
         return false;
     }
 
+    /**
+     * Write to a ticket's thread: post a comment or upload an attachment.
+     *
+     * Reading is wider (see view()): an agent may read an unassigned ticket, but
+     * must claim it before writing. A closed ticket is final, so it takes nothing new.
+     */
+    public function comment(User $user, Ticket $ticket): bool
+    {
+        if ($ticket->status === TicketStatus::Closed) {
+            return false;
+        }
+
+        return match (true) {
+            $user->isAdmin() => true,
+            $user->isCustomer() => $ticket->customer_id === $user->id,
+            $user->isSupportAgent() => $ticket->assigned_to === $user->id,
+            default => false,
+        };
+    }
+
     public function delete(User $user, Ticket $ticket): bool
     {
         return $user->isAdmin();
