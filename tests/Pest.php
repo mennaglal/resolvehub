@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /*
@@ -16,6 +17,9 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
+    // Every Feature test gets an in-memory stand-in for the private attachments
+    // disk, so no test can ever reach the real SeaweedFS / S3 bucket.
+    ->beforeEach(fn () => Storage::fake(config('attachments.disk')))
     ->in('Feature');
 
 /*
