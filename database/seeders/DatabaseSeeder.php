@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Enums\Role;
 use App\Models\Ticket;
 use App\Models\TicketCategory;
+use App\Models\TicketComment;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
@@ -37,6 +38,22 @@ class DatabaseSeeder extends Seeder
                 ->state(fn () => ['category_id' => $categoryIds->random()])
                 ->create(['customer_id' => $customer->id]);
         }
+
+        $this->seedComments($customer, $agent);
+    }
+
+    /** A small thread (with one internal note) on the first agent-owned ticket. */
+    private function seedComments(User $customer, User $agent): void
+    {
+        $ticket = Ticket::query()->assignedTo($agent)->oldest('id')->first();
+
+        if ($ticket === null || $ticket->comments()->exists()) {
+            return;
+        }
+
+        TicketComment::factory()->for($ticket)->by($customer)->create(['body' => 'Hi, I cannot log in since this morning.']);
+        TicketComment::factory()->for($ticket)->by($agent)->create(['body' => 'Thanks for reporting. Could you send a screenshot of the error?']);
+        TicketComment::factory()->for($ticket)->by($agent)->internal()->create(['body' => 'Looks like the SSO outage from yesterday. Do not promise a fix time yet.']);
     }
 
     private function user(string $name, string $email, Role $role): User

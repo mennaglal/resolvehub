@@ -13,7 +13,9 @@ The project is built phase by phase, with tests and CI from day one.
 - **Database:** MySQL 8.4
 - **Cache & Queues:** Redis
 - **Search (planned):** Meilisearch + Laravel Scout
-- **Object storage:** SeaweedFS (S3 compatible)
+- **Object storage:** SeaweedFS (S3 compatible), private bucket + temporary URLs
+- **Files & images:** Spatie Medialibrary (uploads, thumbnails), Intervention Image (comparison)
+- **Local debugging:** Laravel Debugbar, Telescope (dev only)
 - **Email testing:** Mailpit
 - **Testing:** Pest
 - **Code style:** Laravel Pint
@@ -27,7 +29,9 @@ The project is built phase by phase, with tests and CI from day one.
 - Tickets: create, list, show, edit and delete, scoped per role (customers see their own, agents see assigned ones, admins see all)
 - Ticket lifecycle with enforced status transitions and `closed_at`
 - Support queue: unassigned tickets sorted by priority, atomic claim, and admin assignment
-- Authorization through `TicketPolicy`
+- Comments on tickets, with **internal notes** that only support agents and admins can see
+- File attachments on tickets and comments: private storage, short-lived temporary download links, automatic image thumbnails, size/type validation
+- Authorization through `TicketPolicy` and `AttachmentPolicy`
 - Localized ticket categories (English / Arabic) with locale fallback
 - Unified JSON response format and centralized API error handling
 - Rate limiting on register/login
@@ -51,6 +55,11 @@ All endpoints are under `/api`. Protected routes need `Authorization: Bearer <to
 | PATCH | `/api/tickets/{id}/status` | Change status (assigned agent / admin) | Yes |
 | POST | `/api/tickets/{id}/claim` | Take an unassigned ticket (agent) | Yes |
 | POST | `/api/tickets/{id}/assign` | Assign a ticket to an agent (admin) | Yes |
+| GET | `/api/tickets/{id}/comments` | The ticket's thread, oldest first (customers never get internal notes) | Yes |
+| POST | `/api/tickets/{id}/comments` | Add a comment; optional `is_internal` (staff only) and `attachments[]` | Yes |
+| GET | `/api/tickets/{id}/attachments` | Files attached to the ticket itself | Yes |
+| POST | `/api/tickets/{id}/attachments` | Upload `attachments[]` to the ticket (multipart) | Yes |
+| GET | `/api/attachments/{id}` | One file with fresh temporary links (`url`, `thumbnail_url`) | Yes |
 
 Responses always use this shape:
 
@@ -119,6 +128,81 @@ curl -X POST http://localhost/api/login \
   -d '{"email":"customer@resolvehub.test","password":"password"}'
 ```
 
+## Comments and attachments
+
+**Who can do what**
+
+| | Customer | Agent | Admin |
+|---|---|---|---|
+| Read the thread | own tickets, public comments only | assigned or unassigned tickets, all comments | everything |
+| Comment / upload | own ticket | only after claiming it | any ticket |
+| Write an internal note | no (`is_internal: true` returns 422) | yes | yes |
+
+A closed ticket accepts no new comments or files. Files on an internal note follow the note: customers cannot open them.
+
+**Uploading** is `multipart/form-data` with an `attachments[]` field:
+
+```bash
+curl -X POST http://localhost/api/tickets/1/comments \
+  -H "Accept: application/json" -H "Authorization: Bearer <token>" \
+  -F "body=See the screenshot" \
+  -F "attachments[]=@/path/to/screenshot.png"
+```
+
+Limits (see `config/attachments.php`): up to 5 files per request, 5 MB each, extensions `jpg, jpeg, png, webp, gif, pdf, txt, csv, docx, xlsx`. The real content type is checked, not only the extension. SVG and HTML are refused on purpose (they can carry scripts). PHP's `upload_max_filesize` and `post_max_size` must be larger than 5 MB x 5.
+
+**How files are stored**
+
+- Files live on the private `attachments` disk (SeaweedFS bucket), at `tickets/{ticket_id}/{uuid}/{random-name}`. Nothing is public.
+- Images get a 320x320 `thumb` conversion made by Medialibrary while the request runs.
+- The API never returns a permanent URL. `url` and `thumbnail_url` are temporary links valid for `ATTACHMENTS_URL_TTL` minutes (default 5, see `url_expires_in`). When they expire, call `GET /api/attachments/{id}` for fresh ones: the access check happens there, every time.
+- In Docker the app reaches storage at `http://seaweedfs:8333`, but the browser needs `http://localhost:8333`, and the host is part of the link's signature. That is why there is a second disk, `attachments_signer`, used only to sign links (`ATTACHMENTS_PUBLIC_ENDPOINT`).
+
+### Spatie Medialibrary vs Intervention Image
+
+The same job (a 320x320 cropped thumbnail) is implemented with both, behind one interface (`app/Attachments/Thumbnailer.php`). Run the comparison yourself:
+
+```bash
+./vendor/bin/sail artisan attachments:compare --runs=15
+```
+
+On a 3000x2000 JPEG both took about 100-110 ms and produced a 28 KB file (both use GD here), so speed is not the deciding factor. The differences:
+
+| | Spatie Medialibrary | Intervention Image |
+|---|---|---|
+| What it is | A file-management package (uses `spatie/image` for resizing) | An image-processing library only |
+| Database record, collections, custom properties | Built in (`media` table) | You build them |
+| Upload to S3, delete files with the model | Built in | You write it with `Storage` |
+| Conversions (thumb), regeneration, queues | Built in | You write it |
+| Small image (100x100) -> 320x320 thumb | Enlarged to 320x320 | `coverDown` keeps 100x100 |
+| Best when | Users upload files that belong to models | You need to edit images (watermark, filters, encoding) |
+
+The app uses Medialibrary for storage and its own `thumb` conversion, and keeps the Intervention version as the comparison.
+
+## Debugging locally
+
+Dev-only tools, never installed in production. Telescope is already wired into the project (provider, config, migration); you only install the package and migrate:
+
+```bash
+./vendor/bin/sail composer require --dev laravel/telescope
+./vendor/bin/sail artisan migrate
+```
+
+Do **not** run `telescope:install` again: it would add `TelescopeServiceProvider` to `bootstrap/providers.php`, which would register it in every environment.
+
+How Telescope is wired:
+
+- `composer.json` lists `laravel/telescope` under `extra.laravel.dont-discover`, so Laravel does not register it by itself.
+- `AppServiceProvider::register()` registers it only when `APP_ENV=local`, `TELESCOPE_ENABLED` is true and the package is installed (`class_exists` guards), so production installs (`composer install --no-dev`) and the test suite never load it. The GitHub Actions test job sets `TELESCOPE_ENABLED=false`, because `.env.example` is `APP_ENV=local` with Redis and CI has no Redis.
+- `app/Providers/TelescopeServiceProvider.php` (generated) holds the `viewTelescope` gate (nobody outside `local` until you add emails to it) and hides cookies/tokens from the recorded requests outside `local`.
+- `config/telescope.php` (generated) controls the watchers and the path (`/telescope`).
+- The migration `*_create_telescope_entries_table.php` creates the `telescope_entries*` tables. It also runs in production; the tables stay empty there. Run `sail artisan telescope:prune` now and then, they grow quickly.
+
+Using it on the API: send a request (for example `GET /api/tickets/1/comments` from Postman), open `http://localhost/telescope`, and look at **Requests** (request and response), **Queries** (every query with its time; repeated queries mean N+1) and **Exceptions**.
+
+- **N+1 queries:** the app already turns them into exceptions outside production (`Model::preventLazyLoading()` in `AppServiceProvider`), and `TicketCommentApiTest` fails if the comment list's query count grows with the number of comments.
+- **Debugbar** (`sail composer require --dev barryvdh/laravel-debugbar`) needs no wiring. It registers itself when `APP_DEBUG=true`; for JSON responses open its history at `/_debugbar/open`.
+
 ## Services
 
 | Service | URL |
@@ -132,8 +216,8 @@ curl -X POST http://localhost/api/login \
 Check object storage from tinker:
 
 ```php
-Storage::disk('s3')->put('test.txt', 'hello');
-Storage::disk('s3')->get('test.txt'); // "hello"
+Storage::disk('attachments')->put('test.txt', 'hello');
+Storage::disk('attachments')->get('test.txt'); // "hello"
 ```
 
 ## Testing & Code Style
@@ -144,7 +228,7 @@ Storage::disk('s3')->get('test.txt'); // "hello"
 ./vendor/bin/sail bin pint          # fix code style
 ```
 
-The test suite runs on in-memory SQLite, so it needs no external services. CI runs Pint and Pest on every push to `main` and on every pull request.
+The test suite runs on in-memory SQLite, so it needs no external services. File uploads are tested against `Storage::fake()` (set up for every Feature test in `tests/Pest.php`), so tests never touch the real bucket. Thumbnail tests need the PHP `gd` extension (Sail has it). CI runs Pint and Pest on every push to `main` and on every pull request.
 
 ## Pinning image versions
 
@@ -159,7 +243,7 @@ Then use the printed `name@sha256:...` value as the `image:` in `compose.yaml` (
 ## Roadmap
 
 1. Foundation, auth, roles and tickets API (in progress)
-2. Comments and attachments (S3, image processing)
+2. Comments and attachments (S3, image processing) - done
 3. Queues, notifications and scheduling
 4. Production-ready API (versioning, docs, caching)
 5. Search with Meilisearch

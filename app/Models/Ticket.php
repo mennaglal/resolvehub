@@ -5,13 +5,16 @@ namespace App\Models;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
 use App\Exceptions\InvalidTicketTransition;
+use App\Models\Concerns\HasAttachments;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Spatie\MediaLibrary\HasMedia;
 
-class Ticket extends Model
+class Ticket extends Model implements HasMedia
 {
-    use HasFactory;
+    use HasAttachments, HasFactory;
 
     protected $fillable = [
         'customer_id',
@@ -30,6 +33,16 @@ class Ticket extends Model
             'priority' => TicketPriority::class,
             'closed_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // The database cascade would drop the comment rows but never fire model
+        // events, which would leave their files behind in storage. Deleting the
+        // comments through Eloquent lets Medialibrary remove each file too.
+        static::deleting(function (Ticket $ticket) {
+            $ticket->comments()->get()->each->delete();
+        });
     }
 
     /**
@@ -117,5 +130,10 @@ class Ticket extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(TicketCategory::class, 'category_id');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TicketComment::class);
     }
 }

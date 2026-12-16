@@ -60,6 +60,44 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Private disk for ticket / comment attachments (SeaweedFS in local dev).
+         * Nothing here is publicly readable: files are only reachable through
+         * short-lived temporary URLs that the API hands out after authorizing.
+         */
+        'attachments' => [
+            'driver' => 's3',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('AWS_BUCKET'),
+            'endpoint' => env('AWS_ENDPOINT'),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
+        /*
+         * Same bucket and credentials as `attachments`, but with the endpoint a
+         * BROWSER can reach. It is used only to *sign* temporary URLs (signing is
+         * an offline calculation, no request is sent). Needed in Docker, where the
+         * app talks to http://seaweedfs:8333 but the browser must use
+         * http://localhost:8333, and the host is part of the signature.
+         */
+        'attachments_signer' => [
+            'driver' => 's3',
+            'key' => env('AWS_ACCESS_KEY_ID'),
+            'secret' => env('AWS_SECRET_ACCESS_KEY'),
+            'region' => env('AWS_DEFAULT_REGION'),
+            'bucket' => env('AWS_BUCKET'),
+            'endpoint' => env('ATTACHMENTS_PUBLIC_ENDPOINT', env('AWS_ENDPOINT')),
+            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

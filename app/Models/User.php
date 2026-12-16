@@ -56,6 +56,12 @@ class User extends Authenticatable
         return $this->hasRole(Role::Admin);
     }
 
+    /** Support agents and admins: the people who can see internal notes. */
+    public function isStaff(): bool
+    {
+        return $this->isSupportAgent() || $this->isAdmin();
+    }
+
     public function ticketsAsCustomer(): HasMany
     {
         return $this->hasMany(Ticket::class, 'customer_id');
