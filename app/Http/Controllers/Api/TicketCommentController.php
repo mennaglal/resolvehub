@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\CommentAdded;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\StoreCommentRequest;
 use App\Http\Resources\TicketCommentResource;
@@ -57,6 +58,10 @@ class TicketCommentController extends Controller
 
             return $comment;
         });
+
+        // Dispatched here, AFTER the transaction committed, so no listener can ever
+        // act on a comment that was rolled back (for example when a file was rejected).
+        CommentAdded::dispatch($comment);
 
         $comment->load(['author', 'media']);
 

@@ -15,6 +15,10 @@ class TicketComment extends Model implements HasMedia
     /** @use HasFactory<TicketCommentFactory> */
     use HasAttachments, HasFactory;
 
+    // Posting a comment bumps the ticket's updated_at. That timestamp is what the
+    // scheduler reads as "last activity" to decide a ticket is idle or overdue.
+    protected $touches = ['ticket'];
+
     // `user_id`, `ticket_id` and `is_internal` are set explicitly by the controller
     // after authorization, so a request payload can never forge them.
     protected $fillable = [

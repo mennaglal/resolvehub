@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use App\Events\TicketCreated;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\AssignTicketRequest;
 use App\Http\Requests\Api\ChangeTicketStatusRequest;
@@ -12,6 +13,7 @@ use App\Http\Requests\Api\UpdateTicketRequest;
 use App\Http\Resources\TicketResource;
 use App\Http\Responses\ApiResponse;
 use App\Models\Ticket;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -71,6 +73,8 @@ class TicketController extends Controller
             'priority' => $validated['priority'] ?? TicketPriority::Medium,
         ]);
 
+        TicketCreated::dispatch($ticket);
+
         return $this->one($request, $ticket, 'Ticket created successfully.', 201);
     }
 
@@ -95,7 +99,7 @@ class TicketController extends Controller
     {
         // Authorization (changeStatus policy) and transition validation
         // both happen in ChangeTicketStatusRequest.
-        $ticket->transitionTo($request->enum('status', TicketStatus::class));
+        $ticket->transitionTo($request->enum('status', TicketStatus::class), $request->user());
 
         return $this->one($request, $ticket, 'Ticket status updated successfully.');
     }
@@ -120,7 +124,7 @@ class TicketController extends Controller
     {
         // Authorization (assign policy) and agent/closed-ticket validation
         // happen in AssignTicketRequest.
-        $ticket->update(['assigned_to' => $request->integer('agent_id')]);
+        $ticket->assignTo(User::findOrFail($request->integer('agent_id')), $request->user());
 
         return $this->one($request, $ticket, 'Ticket assigned successfully.');
     }

@@ -31,6 +31,8 @@ The project is built phase by phase, with tests and CI from day one.
 - Support queue: unassigned tickets sorted by priority, atomic claim, and admin assignment
 - Comments on tickets, with **internal notes** that only support agents and admins can see
 - File attachments on tickets and comments: private storage, short-lived temporary download links, automatic image thumbnails, size/type validation
+- Email notifications (new ticket, assignment, new reply, status change) sent in the background through a Redis queue, in the recipient's language (English / Arabic)
+- Scheduled tasks: overdue-ticket reminders and automatic closing of idle resolved tickets
 - Authorization through `TicketPolicy` and `AttachmentPolicy`
 - Localized ticket categories (English / Arabic) with locale fallback
 - Unified JSON response format and centralized API error handling
@@ -179,6 +181,52 @@ On a 3000x2000 JPEG both took about 100-110 ms and produced a 28 KB file (both u
 
 The app uses Medialibrary for storage and its own `thumb` conversion, and keeps the Intervention version as the comparison.
 
+## Queues, notifications and scheduling
+
+**Flow.** A controller (or the scheduler) fires an *event*; a *listener* decides who must be told; each email is a *queued notification* (one Redis job per recipient); the `queue` worker sends it through Mailpit.
+
+```
+POST /api/tickets  ->  TicketCreated  ->  NotifyAboutNewTicket  ->  3 jobs on Redis  ->  worker  ->  Mailpit
+```
+
+| Event | Fired by | Who gets an email |
+|---|---|---|
+| `TicketCreated` | `POST /api/tickets` | the customer (confirmation) and every agent/admin |
+| `TicketAssigned` | claim, admin assign | the customer, and the agent unless they claimed it themselves |
+| `CommentAdded` | `POST /api/tickets/{id}/comments` | public reply from the customer: the owning agent. Public reply from staff: the customer (and the owning agent if somebody else wrote it). **Internal notes: nobody** |
+| `TicketStatusChanged` | `PATCH /api/tickets/{id}/status`, auto-close | the customer, and the owning agent when somebody else changed it |
+
+**Language.** `User::preferredLocale()` returns the user's `locale` (`en` / `ar`). Laravel switches to it while building each email, so the subject, the body, the status/priority labels and the category name are all in that person's language (`lang/en/mail.php`, `lang/ar/mail.php`, `lang/ar.json`). Arabic emails are right-to-left (`resources/views/vendor/mail/html/layout.blade.php`).
+
+**Queue, retries, failures.**
+- Connection: `QUEUE_CONNECTION=redis`. Emails use the `notifications` queue; the worker (`queue` service in `compose.yaml`) listens to `notifications,default`.
+- Each email job: 4 attempts, waiting 10 s, then 60 s, then 300 s between them (`TicketNotification::backoff()`). After the last failure it is stored in `failed_jobs` and logged.
+- `after_commit` is on, so a job never runs before the database transaction that created it has committed.
+- Look at failures and retry them:
+
+```bash
+./vendor/bin/sail artisan queue:failed           # list failed jobs
+./vendor/bin/sail artisan queue:retry all        # or: queue:retry <uuid>
+./vendor/bin/sail artisan queue:forget <uuid>    # delete one
+./vendor/bin/sail artisan queue:flush            # delete all
+./vendor/bin/sail logs -f queue                  # watch the worker
+```
+
+The worker keeps the code in memory: after changing a Job, Listener or Notification run `sail artisan queue:restart`.
+
+**Scheduler** (`routes/console.php`, run by the `scheduler` service with `schedule:work`; thresholds in `config/tickets.php`):
+
+| Command | When | What it does |
+|---|---|---|
+| `tickets:remind-overdue` | every hour | `open` / `in_progress` tickets with no activity for 24 h: reminder to the owning agent, or to all staff if unassigned. At most one reminder per ticket per 24 h (`last_reminded_at`) |
+| `tickets:close-idle` | daily 02:00 | `resolved` tickets with no activity for 3 days: queues one `AutoCloseIdleTicket` job each, which re-checks and closes it; the customer gets an email saying it was automatic |
+
+"Activity" is the ticket's `updated_at`: edits, status changes and every comment (including internal notes) move it. A reminder does not.
+
+Run them by hand: `sail artisan tickets:remind-overdue`, `sail artisan tickets:close-idle`, list them with `sail artisan schedule:list`.
+
+**Try it.** Open Mailpit (http://localhost:8025), create a ticket through the API, and the emails appear a moment later. To see a retry: `sail stop mailpit`, create a ticket, watch `sail logs -f queue` fail, then `sail start mailpit`; the job succeeds on a later attempt. Horizon is not installed (it is optional); `queue:work` is enough for now.
+
 ## Debugging locally
 
 Dev-only tools, never installed in production. Telescope is already wired into the project (provider, config, migration); you only install the package and migrate:
@@ -209,7 +257,7 @@ Using it on the API: send a request (for example `GET /api/tickets/1/comments` f
 |---|---|
 | Application | http://localhost |
 | phpMyAdmin | http://localhost:8081 |
-| Mailpit | http://localhost:8025 |
+| Mailpit (all emails sent by the app) | http://localhost:8025 |
 | Meilisearch | http://localhost:7700 |
 | SeaweedFS S3 API | http://localhost:8333 |
 
@@ -244,7 +292,7 @@ Then use the printed `name@sha256:...` value as the `image:` in `compose.yaml` (
 
 1. Foundation, auth, roles and tickets API (in progress)
 2. Comments and attachments (S3, image processing) - done
-3. Queues, notifications and scheduling
+3. Queues, notifications and scheduling - done
 4. Production-ready API (versioning, docs, caching)
 5. Search with Meilisearch
 6. Real-time updates with Reverb

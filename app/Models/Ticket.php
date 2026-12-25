@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use App\Events\TicketAssigned;
+use App\Events\TicketStatusChanged;
 use App\Exceptions\InvalidTicketTransition;
 use App\Models\Concerns\HasAttachments;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,6 +34,7 @@ class Ticket extends Model implements HasMedia
             'status' => TicketStatus::class,
             'priority' => TicketPriority::class,
             'closed_at' => 'datetime',
+            'last_reminded_at' => 'datetime',
         ];
     }
 
@@ -48,14 +51,17 @@ class Ticket extends Model implements HasMedia
     /**
      * Move the ticket to a new status, enforcing the allowed transitions.
      *
+     * @param  User|null  $by  who made the change; null means the system (auto-close)
+     *
      * @throws InvalidTicketTransition
      */
-    public function transitionTo(TicketStatus $to): void
+    public function transitionTo(TicketStatus $to, ?User $by = null): void
     {
         if (! $this->status->canTransitionTo($to)) {
             throw new InvalidTicketTransition($this->status, $to);
         }
 
+        $from = $this->status;
         $this->status = $to;
 
         if ($to === TicketStatus::Closed) {
@@ -63,6 +69,20 @@ class Ticket extends Model implements HasMedia
         }
 
         $this->save();
+
+        TicketStatusChanged::dispatch($this, $from, $to, $by);
+    }
+
+    /** Give the ticket to an agent. Does nothing (and sends nothing) if they already own it. */
+    public function assignTo(User $agent, ?User $by = null): void
+    {
+        if ($this->assigned_to === $agent->id) {
+            return;
+        }
+
+        $this->update(['assigned_to' => $agent->id]);
+
+        TicketAssigned::dispatch($this, $agent, $by);
     }
 
     /**
@@ -81,6 +101,8 @@ class Ticket extends Model implements HasMedia
 
         if ($claimed) {
             $this->refresh();
+
+            TicketAssigned::dispatch($this, $agent, $agent);
         }
 
         return $claimed;
@@ -105,6 +127,12 @@ class Ticket extends Model implements HasMedia
         return $query
             ->orderByRaw("CASE priority {$cases} ELSE 99 END")
             ->oldest();
+    }
+
+    /** Tickets that are still being worked on (not yet resolved or closed). */
+    public function scopeActive($query)
+    {
+        return $query->whereIn('status', [TicketStatus::Open->value, TicketStatus::InProgress->value]);
     }
 
     public function scopeOwnedBy($query, User $user)

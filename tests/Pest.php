@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\TicketCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -51,4 +52,10 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+/** An active category (with English and Arabic names) to open tickets in. */
+function ticketCategoryId(): int
+{
+    return TicketCategory::factory()->withTranslations()->create()->id;
 }

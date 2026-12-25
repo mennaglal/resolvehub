@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Role;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,7 +23,7 @@ use Laravel\Sanctum\HasApiTokens;
     'locale',
 ])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements HasLocalePreference
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
@@ -54,6 +55,21 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return $this->hasRole(Role::Admin);
+    }
+
+    /**
+     * The language this person's emails are written in. Laravel reads it when it
+     * sends a notification to them (queued or not), so no call site has to care.
+     */
+    public function preferredLocale(): string
+    {
+        return $this->locale ?? config('app.locale');
+    }
+
+    /** Support agents and admins: everyone who works tickets. */
+    public function scopeStaff($query)
+    {
+        return $query->whereIn('role', [Role::SupportAgent->value, Role::Admin->value]);
     }
 
     /** Support agents and admins: the people who can see internal notes. */

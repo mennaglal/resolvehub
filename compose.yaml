@@ -38,6 +38,74 @@ services:
             - mailpit
             - seaweedfs
 
+    # Queue worker: sends the emails (and runs every other queued job) in the background.
+    # Same image and code as laravel.test, but it runs `queue:work` instead of the web server.
+    # It reads the code once at start, so after changing a Job/Listener/Notification run:
+    #   ./vendor/bin/sail restart queue      (or: sail artisan queue:restart)
+    queue:
+        build:
+            context: './vendor/laravel/sail/runtimes/8.5'
+            dockerfile: Dockerfile
+            args:
+                WWWGROUP: '${WWWGROUP}'
+
+        image: 'sail-8.5/app'
+
+        # notifications first, then everything else. --tries is only the default: each
+        # job class (notifications, AutoCloseIdleTicket) sets its own attempts and backoff.
+        command: ['php', 'artisan', 'queue:work', '--queue=notifications,default', '--sleep=3', '--max-time=3600', '--tries=3']
+
+        restart: unless-stopped
+
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+
+        volumes:
+            - '.:/var/www/html'
+
+        networks:
+            - sail
+
+        depends_on:
+            - mysql
+            - redis
+            - mailpit
+
+    # Scheduler: runs the due scheduled tasks (routes/console.php) every minute.
+    scheduler:
+        build:
+            context: './vendor/laravel/sail/runtimes/8.5'
+            dockerfile: Dockerfile
+            args:
+                WWWGROUP: '${WWWGROUP}'
+
+        image: 'sail-8.5/app'
+
+        command: ['php', 'artisan', 'schedule:work']
+
+        restart: unless-stopped
+
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+
+        volumes:
+            - '.:/var/www/html'
+
+        networks:
+            - sail
+
+        depends_on:
+            - mysql
+            - redis
+
     # MySQL Database
     mysql:
         image: 'mysql:8.4'
